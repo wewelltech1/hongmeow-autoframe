@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>โฮ่งเหมียว สกลนคร — ใส่กรอบรูปอัตโนมัติ</title>
+  <style>
+    :root {
+      /* ปรับเป็นโทน เขียว-ชมพู-ขาว */
+      --green: #2e8b57; /* เขียวหลัก */
+      --pink: #F25278; /* ชมพูหลัก */
+      --green-light: #f0f8ff; /* พื้นหลังอ่อน/ขาวอมฟ้า */
+      --text-dark: #1a1a1a;
+      --text-muted: #5a5a5a;
+      --white: #ffffff;
+      --border: #d9e0da;
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+    body {
+      margin: 0;
+      font-family: 'Prompt', sans-serif;
+      background-color: var(--green-light);
+      color: var(--text-dark);
+    }
+    .wrap { max-width: 1000px; margin: 24px auto; padding: 20px; }
+    h1 { color: var(--green); font-size: clamp(22px, 2.5vw, 28px); margin-bottom: 10px; text-align: center; }
+    p.lead { color: var(--text-muted); text-align: center; margin-bottom: 20px; }
+
+    .panel {
+      background: var(--white);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      overflow: hidden;
+      box-shadow: 0 4px 10px rgba(0, 0, 0, 0.08);
+    }
+    .topbar {
+      display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
+      justify-content: center;
+      padding: 12px 14px;
+      background: var(--pink); /* เปลี่ยน Topbar เป็นสีชมพู */
+      color: var(--white);
+    }
+    .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    input[type=file] { display: none; }
+
+    .btn {
+      border: none;
+      border-radius: 8px;
+      padding: 10px 16px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    .btn.primary { background: var(--green); color: var(--white); } /* ปุ่มหลักเป็นสีเขียว */
+    .btn.primary:hover { background: #1e7544; }
+    .btn.ghost { background: transparent; border: 1px solid var(--white); color: var(--white); }
+    .btn.ghost:hover { background: rgba(255,255,255,0.15); }
+
+    .chip {
+      background: var(--green-light);
+      color: var(--green);
+      border: 1px dashed var(--green);
+      border-radius: 8px;
+      padding: 8px 12px;
+      font-size: 13px;
+    }
+
+    .stage { display: flex; flex-direction: column; align-items: center; padding: 20px; }
+    .canvasWrap {
+      display: flex; align-items: center; justify-content: center;
+      background: #fafafa;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+      width: 100%; max-width: 600px;
+    }
+    canvas { max-width: 100%; border-radius: 12px; }
+
+    .controls-bottom { margin-top: 16px; display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
+
+    .range { display: flex; align-items: center; gap: 6px; color: var(--text-muted); }
+    .range input[type=range] { width: 180px; }
+
+    footer { text-align: center; font-size: 13px; color: var(--text-muted); margin-top: 20px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>โฮ่งเหมียว สกลนคร — ใส่กรอบรูปอัตโนมัติ</h1>
+    <p class="lead">เลือกอัปโหลดรูป แล้วปรับขนาด/จัดตำแหน่งให้พอดีกรอบ จากนั้นดาวน์โหลดได้ทันที</p>
+
+    <div class="panel">
+      <div class="topbar">
+        <label for="photoInput" class="btn primary">อัปโหลดรูปภาพ</label>
+        <input id="photoInput" type="file" accept="image/*" />
+        <button id="downloadBtn" class="btn ghost" disabled>ดาวน์โหลด PNG</button>
+        <button id="resetBtn" class="btn ghost" disabled>รีเซ็ต</button>
+      </div>
+
+      <div class="stage">
+        <div class="canvasWrap">
+          <canvas id="canvas" width="1080" height="1080"></canvas>
+        </div>
+        <div class="controls-bottom">
+          <div class="range">
+            <label>ซูม</label>
+            <input id="zoomRange" type="range" min="0.1" max="3" step="0.01" value="1" disabled />
+            <span id="zoomLabel">100%</span>
+          </div>
+          <span class="chip">ลากเพื่อเลื่อน • Scroll เมาส์ /สองนิ้วเพื่อซูม</span>
+        </div>
+      </div>
+    </div>
+    <footer>© โฮ่งเหมียว สกลนคร</footer>
+  </div>
+
+  <script>
+    const state = { frameImg: null, photoImg: null, transform: { scale: 1, x: 0, y: 0 }, dragging: false, last: { x: 0, y: 0 }, pinch: { active: false, startDist: 0, startScale: 1, centerX: 0, centerY: 0 } };
+
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    const photoInput = document.getElementById('photoInput');
+    const zoomRange = document.getElementById('zoomRange');
+    const zoomLabel = document.getElementById('zoomLabel');
+    const downloadBtn = document.getElementById('downloadBtn');
+    const resetBtn = document.getElementById('resetBtn');
+
+    // โหลด frame.png
+    (function loadFrame(){
+      const img = new Image();
+      img.onload = ()=>{ state.frameImg = img; canvas.width = img.naturalWidth; canvas.height = img.naturalHeight; draw(); };
+      img.onerror = ()=> alert('ไม่พบไฟล์ frame.png');
+      img.src = 'frame.png';
+    })();
+
+    function loadImage(file){
+      return new Promise((res, rej)=>{
+        const url = URL.createObjectURL(file);
+        const img = new Image();
+        img.onload = ()=> res({ img, url });
+        img.onerror = rej;
+        img.src = url;
+      });
+    }
+
+    function fitCover(imgW, imgH, cw, ch){
+      const s = Math.max(cw/imgW, ch/imgH);
+      const w = imgW*s, h = imgH*s;
+      return { scale: s, x: (cw-w)/2, y: (ch-h)/2 };
+    }
+
+    function draw(){
+      const w = canvas.width, h = canvas.height;
+      ctx.clearRect(0,0,w,h);
+      if(state.photoImg){
+        const p = state.transform;
+        const iw = state.photoImg.naturalWidth, ih = state.photoImg.naturalHeight;
+        ctx.drawImage(state.photoImg, 0,0, iw,ih, p.x, p.y, iw*p.scale, ih*p.scale);
+      }
+      if(state.frameImg) ctx.drawImage(state.frameImg, 0,0,w,h);
+      zoomLabel.textContent = Math.round(state.transform.scale*100)+'%';
+    }
+
+    function resetView(){
+      if(!state.photoImg) return;
+      state.transform = fitCover(state.photoImg.naturalWidth, state.photoImg.naturalHeight, canvas.width, canvas.height);
+      zoomRange.value = state.transform.scale.toFixed(2);
+      draw();
+    }
+
+    function setZoom(z, cx, cy){
+      const min=0.1,max=3; z=Math.min(max,Math.max(min,z));
+      if(state.photoImg){
+        const prev=state.transform.scale; const k=z/prev;
+        cx=cx||canvas.width/2; cy=cy||canvas.height/2;
+        state.transform.x = cx - k*(cx - state.transform.x);
+        state.transform.y = cy - k*(cy - state.transform.y);
+        state.transform.scale=z; zoomRange.value=z.toFixed(2); draw();
+      }
+    }
+
+    photoInput.addEventListener('change', async e=>{
+      const file = e.target.files[0];
+      if(!file) return;
+      const { img } = await loadImage(file);
+      state.photoImg = img;
+      state.transform = fitCover(img.naturalWidth, img.naturalHeight, canvas.width, canvas.height);
+      zoomRange.disabled = false; downloadBtn.disabled = false; resetBtn.disabled = false;
+      draw();
+    });
+
+    canvas.addEventListener('wheel', e=>{
+      if(!state.photoImg) return;
+      e.preventDefault();
+      const rect = canvas.getBoundingClientRect();
+      const z = state.transform.scale * (e.deltaY < 0 ? 1.06 : 0.94);
+      setZoom(z, e.clientX-rect.left, e.clientY-rect.top);
+    }, {passive:false});
+
+    const startDrag=(x,y)=>{state.dragging=true;state.last.x=x;state.last.y=y;};
+    const moveDrag=(x,y)=>{if(!state.dragging)return;state.transform.x+=(x-state.last.x);state.transform.y+=(y-state.last.y);state.last.x=x;state.last.y=y;draw();};
+    const endDrag=()=>state.dragging=false;
+    canvas.addEventListener('mousedown',e=>startDrag(e.clientX,e.clientY));
+    window.addEventListener('mousemove',e=>moveDrag(e.clientX,e.clientY));
+    window.addEventListener('mouseup',endDrag);
+
+    canvas.addEventListener('touchstart',e=>{
+      if(!state.photoImg)return;
+      if(e.touches.length===1){const t=e.touches[0];startDrag(t.clientX,t.clientY);}else if(e.touches.length===2){e.preventDefault();state.dragging=false;const[t1,t2]=e.touches;state.pinch.active=true;state.pinch.startDist=Math.hypot(t2.clientX-t1.clientX,t2.clientY-t1.clientY);state.pinch.startScale=state.transform.scale;const cx=(t1.clientX+t2.clientX)/2,cy=(t1.clientY+t2.clientY)/2;const r=canvas.getBoundingClientRect();state.pinch.centerX=cx-r.left;state.pinch.centerY=cy-r.top;}}, {passive:false});
+    canvas.addEventListener('touchmove',e=>{
+      if(!state.photoImg)return;
+      if(e.touches.length===1&&!state.pinch.active){const t=e.touches[0];moveDrag(t.clientX,t.clientY);}else if(e.touches.length===2&&state.pinch.active){e.preventDefault();const[t1,t2]=e.touches;const d=Math.hypot(t2.clientX-t1.clientX,t2.clientY-t1.clientY);setZoom(state.pinch.startScale*(d/state.pinch.startDist),state.pinch.centerX,state.pinch.centerY);}},{passive:false});
+    canvas.addEventListener('touchend',()=>{state.dragging=false;state.pinch.active=false;});
+
+    zoomRange.addEventListener('input',e=>setZoom(parseFloat(e.target.value)));
+    resetBtn.addEventListener('click',resetView);
+
+    downloadBtn.addEventListener('click',()=>{
+      if(!state.photoImg)return;
+      draw();
+      canvas.toBlob(blob=>{
+        const a=document.createElement('a');
+        a.href=URL.createObjectURL(blob);
+        a.download='hoongmeow_frame.png'; /* เปลี่ยนชื่อไฟล์ดาวน์โหลด */
+        a.click();
+      },'image/png');
+    });
+  </script>
+</body>
+</html>
